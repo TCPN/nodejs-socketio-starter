@@ -1,7 +1,7 @@
 const express = require("express");
 const http = require("http");
 const { Server } = require("socket.io");
-const { createServer: createViteServer } = require('vite');
+const path = require("path");
 
 const { log } = require("./logger.js");
 const { setupKeyboardShortcuts } = require("./serverHotkey.js");
@@ -57,14 +57,22 @@ io.use((socket, next) => {
 });
 
 async function startServer() {
-  // 🔥 建立 Vite dev server
-  const vite = await createViteServer({
-    server: { middlewareMode: 'html' }, // 🧠 用作 middleware
-    root: 'client' // 指向前端目錄
-  });
-
-  app.use(vite.middlewares);
-  app.use(express.static("public"));
+  const isProduction = process.env.NODE_ENV === 'production';
+  if (isProduction) {
+    // 正式環境：直接提供 `pnpm build` 產生的 client/dist
+    const distDir = path.join(__dirname, 'client', 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (req, res) => res.sendFile(path.join(distDir, 'index.html')));
+  } else {
+    // 開發環境：用 Vite dev server 當 middleware（支援 HMR）
+    const { createServer: createViteServer } = require('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: 'html' },
+      root: 'client',
+    });
+    app.use(vite.middlewares);
+    app.use(express.static("public"));
+  }
 
   const clients = new Map();
   const messages = [];
@@ -472,7 +480,9 @@ async function startServer() {
     console.log("伺服器已啟動於 port", port);
   });
 
-  setupKeyboardShortcuts();
+  if (process.stdin.isTTY) {
+    setupKeyboardShortcuts();
+  }
 }
 
 startServer();
